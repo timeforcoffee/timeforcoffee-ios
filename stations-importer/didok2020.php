@@ -1,10 +1,11 @@
 <?php
+ini_set('memory_limit', '512M');
 $handle = new SQLite3("../../timeforcoffee-api/stations.sqlite");
 
 $stations = getDataFromCSV();
 $stops = getStopsFromCSV();
-// dienststellen_actualdate.csv is from the DiDok -> https://opentransportdata.swiss/de/dataset/didok
-// stops.txt is from the GTFS data, eg https://opentransportdata.swiss/de/dataset/timetable-2020-gtfs2020
+// dienststellen_actualdate.csv is from the DiDok -> https://data.opentransportdata.swiss/en/dataset/service-points-actual-date
+// stops.txt is from the GTFS data, eg https://data.opentransportdata.swiss/en/dataset/timetable-2026-gtfs2020
 
 // dienststellen may have some stations, which are not actually served anymore, but has info like County and GO
 
@@ -12,17 +13,17 @@ $stops = getStopsFromCSV();
 
 foreach ($stations as $r) {
     //var_dump($r);
-    $id = $r["BPUIC"];
-    if ($r['LAND_ISO2_GEO'] !== 'CH') {
+    $id = $r["number"];
+    if ($r['isoCountryCode'] !== 'CH') {
         continue;
     }
-    if ($r['IS_HALTESTELLE'] !== "1") {
+    if ($r['stopPoint'] !== "true") {
         continue;
     }
     $results = $handle->query("select * from ZTFCSTATIONMODEL where ZID = $id");
 
 
-    print($id . " - " . $r['BEZEICHNUNG_OFFIZIELL'] . " - " . $r["GO_ABKUERZUNG_DE"]);
+    print($id . " - " . $r['designationOfficial'] . " - " . $r["businessOrganisationAbbreviationDe"]);
     $foo = $results->fetchArray();
     if ($foo == FALSE) {
         print " - DOES NOT EXIST";
@@ -42,12 +43,12 @@ foreach ($stations as $r) {
     $row = [
         'ZID' => $id,
         'UPDATE2020' => $UPDATE2020,
-        'ZNAME' => $r['BEZEICHNUNG_OFFIZIELL'],
-        'ZLATITUDE' => $r['N_WGS84'],
-        'ZLONGITUDE' => $r['E_WGS84'],
-        'ZCOUNTY' => $r['KANTONSNAME'],
-        'ZCITY' => $r['GEMEINDENAME'],
-        'ZGO' => $r['GO_ABKUERZUNG_DE'],
+        'ZNAME' => $r['designationOfficial'],
+        'ZLATITUDE' => $r['wgs84North'],
+        'ZLONGITUDE' => $r['wgs84East'],
+        'ZCOUNTY' => $r['cantonName'],
+        'ZCITY' => $r['municipalityName'],
+        'ZGO' => $r['businessOrganisationAbbreviationDe'],
         'ZCOUNTRYISO' => 'CH',
         'Z_ENT' => 2,
 
