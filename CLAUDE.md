@@ -198,7 +198,7 @@ class MyController: APIControllerProtocol {
 
 **For now, Chregu uploads TestFlight builds manually in Xcode** (Organizer → Distribute App → App Store Connect → Upload). Don't run `scripts/upload-testflight.sh` on your own. Bump the version and build number, commit and push, and then leave the upload to him; `open build/timeforcoffee.xcarchive` adds an existing archive to the Organizer. Why (December 2026, Xcode 27.3, build 1.32 (309)):
 
-- The script's export hung for more than 5 minutes in `codesign`, probably waiting on a keychain prompt.
+- The script's export hung in `codesign`, and so did Xcode's own upload. The cause was not the script: the Mac had run out of pipe buffer memory, see "Troubleshooting: Codesign Hangs" below.
 - `ExportOptions.plist` has `destination: upload`, so the export step itself uploads and leaves no `.ipa` behind. The script then reports "Export failed - no IPA found" even when the upload worked, and its `altool` step never runs.
 - App Store Connect rejects a build whose `CFBundleShortVersionString` is already approved ("train version is closed"). Raise the version in the 10 Info.plists and the 2 `MARKETING_VERSION` entries in the project file.
 
@@ -260,7 +260,33 @@ xcrun altool --upload-app -f build/export/timeforcoffee.ipa -t ios \
 
 ### Troubleshooting: Codesign Hangs
 
-If the export step hangs during codesign (common with watchOS frameworks), kill these processes:
+Symptom: the export (script or Xcode Organizer) sits at "Signing timeforcoffeeKitWatch.framework…" forever, with `codesign` at 0% CPU. That framework is simply the first item to be signed.
+
+Cause found in December 2026 (Xcode 27.3): the Mac had run out of kernel memory for pipe buffers. A new pipe then stays at 512 bytes and cannot grow. `codesign -vvv` prints one line, blocks on the second, and Xcode only reads the output after `codesign` exits, so both wait forever. The hog was the "Logitech Presentation" app, which held 231 dead pipes with 64 KB each (about 15 MB) after 2.5 days of uptime. Killing it fixed the upload at once. Certificate, keychain, `trustd` and `securityd` were fine, and killing them did not help.
+
+First, check whether pipes can still grow. A healthy Mac prints about 65000, an affected one prints 300:
+
+```bash
+python3 -c "
+import os, fcntl
+r, w = os.pipe(); fcntl.fcntl(w, fcntl.F_SETFL, os.O_NONBLOCK); n = 0
+try:
+    while n < 70000: n += os.write(w, b'x' * 300)
+except BlockingIOError: pass
+print(n)"
+```
+
+Then find the process that holds the most pipes, and quit it:
+
+```bash
+lsof -nP | awk '$5=="PIPE"{c[$1" "$2]++} END{for(k in c) print c[k], k}' | sort -rn | head
+```
+
+Finally kill the stuck `codesign` (`pkill -f "codesign -f -s"`) and start the upload again. A `codesign` that was already blocked does not recover by itself.
+
+The same exhaustion can hang any tool that reads a child's output through a pipe, not only `codesign`. See <https://developer.apple.com/forums/thread/828306>.
+
+Older workaround, from before the cause was known. It did not help in December 2026:
 
 ```bash
 sudo killall -9 codesign
