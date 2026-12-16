@@ -4,8 +4,9 @@ $handle = new SQLite3("../../timeforcoffee-api/stations.sqlite");
 
 $stations = getDataFromCSV();
 $stops = getStopsFromCSV();
-// dienststellen_actualdate.csv is from the DiDok -> https://data.opentransportdata.swiss/en/dataset/service-points-actual-date
-// stops.txt is from the GTFS data, eg https://data.opentransportdata.swiss/en/dataset/timetable-2026-gtfs2020
+// dienststellen_actualdate.csv is from the DiDok -> https://data.opentransportdata.swiss/en/dataset/service-point-v2 (actual-date-swiss-service-point.csv)
+//   (the older service-points-actual-date dataset is frozen at 2026-06-30)
+// stops.txt is from the GTFS data, eg https://data.opentransportdata.swiss/en/dataset/timetable-2027-gtfs2020
 
 // dienststellen may have some stations, which are not actually served anymore, but has info like County and GO
 
@@ -91,7 +92,12 @@ foreach ($stops as $r) {
     if (!isset($r["stop_id"])) {
         continue;
     }
-    $id = explode(":",rtrim($r["stop_id"],"P"))[0];
+    // since fp2027, stop_id is a SLOID (ch:1:sloid:3610) and the UIC number is in the "didok" column
+    if (!empty($r["didok"])) {
+        $id = $r["didok"];
+    } else {
+        $id = explode(":",rtrim($r["stop_id"],"P"))[0];
+    }
     print $id ."\n";
 
     $results = $handle->query("select * from ZTFCSTATIONMODEL where ZID = '$id'");
