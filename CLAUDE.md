@@ -196,6 +196,12 @@ class MyController: APIControllerProtocol {
 
 ## TestFlight Deployment
 
+**For now, Chregu uploads TestFlight builds manually in Xcode** (Organizer → Distribute App → App Store Connect → Upload). Don't run `scripts/upload-testflight.sh` on your own. Bump the version and build number, commit and push, and then leave the upload to him; `open build/timeforcoffee.xcarchive` adds an existing archive to the Organizer. Why (December 2026, Xcode 27.3, build 1.32 (309)):
+
+- The script's export hung for more than 5 minutes in `codesign`, probably waiting on a keychain prompt.
+- `ExportOptions.plist` has `destination: upload`, so the export step itself uploads and leaves no `.ipa` behind. The script then reports "Export failed - no IPA found" even when the upload worked, and its `altool` step never runs.
+- App Store Connect rejects a build whose `CFBundleShortVersionString` is already approved ("train version is closed"). Raise the version in the 10 Info.plists and the 2 `MARKETING_VERSION` entries in the project file.
+
 Use `scripts/upload-testflight.sh` to archive, export, and upload to TestFlight from the command line.
 
 ### Setup
