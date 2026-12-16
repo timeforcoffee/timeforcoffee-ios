@@ -4,7 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [1.31] - unreleased
+## [1.32] - unreleased
+
+### Added
+
+- Renamed stations get their new name from the departure data, without an app update
+
+### Changed
+
+- Station database updated for the 2027 timetable (e.g. "Zürich, Triemli" is now "Zürich, Triemliplatz")
+
+## [1.31]
 
 ### Added
 
@@ -19,11 +29,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Lock screen widgets: circular (departure countdown gauge), rectangular (station + departures), and inline (single departure text)
 - Apple Watch app icons for larger watch sizes (Series 7+, Ultra)
 - Nearby Stations widget added to widget gallery for easier discovery
-- Renamed stations get their new name from the departure data, without an app update
 
 ### Changed
 
-- Station database updated for the 2027 timetable (e.g. "Zürich, Triemli" is now "Zürich, Triemliplatz")
 - Minimum iOS version updated to 17.0
 - Minimum watchOS version updated to 9.0
 - About page now uses modern WKWebView instead of deprecated UIWebView
