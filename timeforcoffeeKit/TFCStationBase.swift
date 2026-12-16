@@ -955,6 +955,45 @@ open class TFCStationBase: NSObject, NSCoding, APIControllerProtocol {
         }
     }
 
+    /// Returns meta.station_name of a stationboard response, if it can be trusted as the current
+    /// name of the station st_id. Renamed stops get their new name this way, without an app update
+    /// and without an extra request.
+    /// Not trusted are responses without departures (the server then uses the name from its own DB
+    /// or an error text like "… Station does not exist anymore") and responses for another station
+    /// id (the server answers e.g. Basel SBB with the departures of an alternative station).
+    public class func stationName(fromDepartures results: JSON, st_id: String) -> String? {
+        guard let departures = results["departures"].array, departures.count > 0 else {
+            return nil
+        }
+        let metaId = results["meta"]["station_id"].stringValue.replace("^0*", template: "")
+        if (metaId == "" || metaId != st_id.replace("^0*", template: "")) {
+            return nil
+        }
+        let name = results["meta"]["station_name"].stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if (name == "" || name == "unknown" || name.match("^[0-9]+$")) {
+            return nil
+        }
+        if (name.hasSuffix("Station does not exist anymore") || name.hasSuffix("Station not found")) {
+            return nil
+        }
+        return name
+    }
+
+    public class func stationName(fromDeparturesData data: Data, st_id: String) -> String? {
+        return stationName(fromDepartures: JSON(data: data), st_id: st_id)
+    }
+
+    fileprivate func updateNameFromDepartures(_ results: JSON) {
+        guard let newName = TFCStationBase.stationName(fromDepartures: results, st_id: self.st_id) else {
+            return
+        }
+        if (newName != self.name) {
+            DLog("Station name of \(self.st_id) changed from \(self.name) to \(newName)", toFile: true)
+            self.name = newName
+            TFCDataStore.sharedInstance.saveContext()
+        }
+    }
+
     open func didReceiveAPIResults(_ results: JSON?, error: Error?, context: Any?) {
         let contextInfo: contextData? = context as! contextData?
         var lastScheduledBefore:Date? = nil
@@ -967,8 +1006,8 @@ open class TFCStationBase: NSObject, NSCoding, APIControllerProtocol {
             self.addDepartures(TFCDeparture.withJSON(results, st_id: self.st_id))
         }
 
-            if (self.name == "" && results != nil) {
-                self.name = TFCDeparture.getStationNameFromJson(results!)!;
+            if let results = results, error == nil {
+                self.updateNameFromDepartures(results)
             }
 
             self.departureUpdateDownloading = nil

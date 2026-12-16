@@ -68,6 +68,9 @@ struct WidgetDataFetcher {
 
             var departures = parseDepartures(from: data, stationId: stationId)
 
+            // The configured name may be outdated (renamed stops), prefer the one from the response
+            let currentStationName = TFCStation.stationName(fromDeparturesData: data, st_id: station.st_id) ?? stationName
+
             // Reload filters from storage to get fresh data
             station.reloadFilters()
 
@@ -81,7 +84,7 @@ struct WidgetDataFetcher {
 
             let entry = DepartureEntry(
                 date: Date(),
-                stationName: formatStationName(stationName),
+                stationName: formatStationName(currentStationName),
                 stationId: stationId,
                 departures: departures
             )

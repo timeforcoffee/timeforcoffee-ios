@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Lock screen widgets: circular (departure countdown gauge), rectangular (station + departures), and inline (single departure text)
 - Apple Watch app icons for larger watch sizes (Series 7+, Ultra)
 - Nearby Stations widget added to widget gallery for easier discovery
+- Renamed stations get their new name from the departure data, without an app update
 
 ### Changed
 

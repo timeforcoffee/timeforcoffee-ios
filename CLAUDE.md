@@ -153,6 +153,32 @@ The app uses PINCache with these key patterns:
 - `stations/{query}` - Cached station search results
 - `stationsinfo/{id}` - Cached station metadata
 
+## Station Database Refresh
+
+Station names start out from the bundled `timeforcoffeeKit/SingleViewCoreData.sqlite` (git LFS), which lives in the App Group container shared by app, widget and intents. Favorites (`favorites3`) and the PINCache station cache store only IDs.
+
+Renamed stops update themselves: `TFCStationBase.stationName(fromDepartures:st_id:)` takes `meta.station_name` from each stationboard response, and `didReceiveAPIResults` writes it to CoreData when it differs. The widget only uses it for display. No extra request is made. A name is only trusted when the response has departures and `meta.station_id` equals the requested ID:
+
+- Without departures, the server falls back to its own DB name or to an error text such as "… Station does not exist anymore".
+- Some stations, e.g. Basel SBB and Luzern, are answered with an alternative ID.
+
+Names therefore follow the timetable backend (ZVV for the Zürich area, search.ch or OTD elsewhere), not DiDok. About 1–2% differ in style, e.g. "Zürich, Bahnhof Altstetten N" vs DiDok "Zürich Altstetten, Bahnhof N". A DB refresh with a `dbVersion` bump resets the names to DiDok until the next departures fetch.
+
+The API server keeps its own copy, `../timeforcoffee-api/stations.sqlite`, which the importer writes to. It decides the backend (zvv, search, otd), and its `ZINGTFSSTOPS` gates departures: a known station with `ZINGTFSSTOPS` NULL gets `"<name>. Station does not exist anymore"` and no departures, while an unknown ID falls back to zvv.
+
+Refresh after each timetable change (mid-December) or when stops get renamed:
+
+1. Download sources into `stations-importer/`:
+   - `dienststellen_actualdate.csv` ← `actual-date-swiss-service-point.csv` from <https://data.opentransportdata.swiss/en/dataset/service-point-v2>. The older `service-points-actual-date` dataset is frozen at 2026-06-30, so don't use it.
+   - `stops.txt` ← from the newest zip of `timetable-{YEAR}-gtfs2020`, where YEAR is the timetable year (from mid-December, the next calendar year). Since fp2027, `stop_id` is a SLOID and the UIC number is in the `didok` column; `didok2020.php` handles both formats.
+2. Back up `../timeforcoffee-api/stations.sqlite` (the master DB, which the importer changes in place).
+3. Reset the import flags, or existing rows are skipped and renames are not applied: `sqlite3 ../timeforcoffee-api/stations.sqlite "UPDATE ZTFCSTATIONMODEL SET UPDATE2020=NULL, ZINGTFSSTOPS=NULL"`
+4. From `stations-importer/`, run `php didok2020.php` and then `php copydb-from-tramboard.php`, each with its output redirected to a log file. copydb deletes all rows before it inserts, so never pipe it through `head`: a broken pipe kills it halfway and leaves a partial DB. It only copies rows with `ZINGTFSSTOPS` set, i.e. stops that are in the GTFS. Its warnings about a missing `zvv_to_sbb`, `ZAPIID`, `ZAPIKEY` or `ZTFCDEPARTURE` and the `escapeString(null)` deprecations are harmless.
+   - A December GTFS often lacks summer-only services. Before copying, set `ZINGTFSSTOPS=1` again for removed stops that are still a valid CH `stopPoint` in DiDok and whose `meansOfTransport` is BOAT, CABLE_CAR, CHAIRLIFT or CABLE_RAILWAY. Otherwise lake boats and lifts drop out of the app and the API until the next refresh.
+5. Bump `dbVersion` in `timeforcoffeeKit/TFC.plist`. Without the bump, existing installs keep their old copy of the DB.
+6. Diff the old and new app DB by `ZID` (added, removed and renamed stations) and check the removed list for anything major.
+7. Commit `stations.sqlite` in the API repo and deploy it separately.
+
 ## Async Patterns
 
 API calls use a delegate callback pattern:

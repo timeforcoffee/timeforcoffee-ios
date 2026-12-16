@@ -341,8 +341,9 @@ final class DeparturesViewController: WithMapViewController, UITableViewDataSour
                 } else {
                     self.networkErrorMsg = nil
                 }
-                if (self.nameLabel.text == "") {
-                    self.nameLabel.text = self.station?.name
+                // the name may have been updated from the departures response (renamed stops)
+                if let name = self.station?.name, self.nameLabel.text != name {
+                    self.nameLabel.text = name
                 }
                 self.appsTableView!.reloadData()
                 self.station?.updateRelevantShortCuts()
