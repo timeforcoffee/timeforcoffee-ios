@@ -136,6 +136,17 @@ The app uses `timeforcoffee://` URL scheme:
 - `timeforcoffee://station?id={stationId}&name={stationName}` - Open a specific station
 - `timeforcoffee://nearby` - Open nearby stations view
 
+## App Life Cycle (UIScene)
+
+The iOS app uses the UIScene life cycle. An app built with the iOS 27 SDK (Xcode 27) does not launch on iOS 27 without it; UIKit ends it with "Application failed to launch: UIScene life cycle is required for apps built with this SDK". App Review rejected build 1.32 (309) for that in December 2026 ("the app automatically closes after launch").
+
+- `SceneDelegate` is at the bottom of `timeforcoffee/AppDelegate.swift`. `UIApplicationSceneManifest` in `timeforcoffee/Info.plist` declares it and names the storyboard. UIKit creates the window, and the SceneDelegate passes it to `AppDelegate.window`.
+- UIKit no longer calls the AppDelegate for active / background changes, URLs, user activities (Spotlight, Siri) and Home Screen shortcut items. They arrive in the SceneDelegate, which calls `handleOpen(_:)`, `handleUserActivity(_:)` and `handleShortCutItem(_:)` on the AppDelegate.
+- What the app was launched with comes in `connectionOptions` of `scene(_:willConnectTo:options:)`, not through the `scene(_:openURLContexts:)` and `scene(_:continue:)` callbacks. The SceneDelegate keeps it and handles it in `sceneDidBecomeActive`, when the UI is up.
+- The life cycle notifications (`UIApplicationDidBecomeActiveNotification` etc.) that the view controllers observe are still posted.
+
+A second crash on iOS 27: setting a delegate on `FileManager.default` ends the process with SIGTRAP in `-[NSFileManager setDelegate:]`. Seen with an Xcode 27.3 build on iOS 27.3; the same build ran on iOS 26.2, so whether the SDK or the OS decides is not known. The station database install in `TFCDataStoreBase.persistentStoreCoordinator` did that, so the app crashed on its first database access after an install or a `dbVersion` bump. The widget, the intents and the watch app share that code. If a file manager delegate is ever needed, create an own `FileManager()` for it.
+
 ## Debugging
 
 Use the `DLog()` function in `timeforcoffeeKit/Logging.swift` for debug output:
@@ -201,6 +212,36 @@ class MyController: APIControllerProtocol {
 - The script's export hung in `codesign`, and so did Xcode's own upload. The cause was not the script: the Mac had run out of pipe buffer memory, see "Troubleshooting: Codesign Hangs" below.
 - `ExportOptions.plist` has `destination: upload`, so the export step itself uploads and leaves no `.ipa` behind. The script then reports "Export failed - no IPA found" even when the upload worked, and its `altool` step never runs.
 - App Store Connect rejects a build whose `CFBundleShortVersionString` is already approved ("train version is closed"). Raise the version in the 10 Info.plists and the 2 `MARKETING_VERSION` entries in the project file.
+
+### Before an Upload: Run on the Newest iOS Simulator
+
+Launch every build once on a simulator of the newest iOS before it is uploaded. Each new SDK turns earlier warnings into launch failures. Both crashes of build 1.32 (309) showed only on iOS 27 and not on iOS 26, and App Review tests on the newest iOS. A rejected build needs a new build number; the version can stay.
+
+```bash
+# install a missing simulator runtime (iOS about 9 GB, watchOS about 4 GB)
+xcodebuild -downloadPlatform iOS
+xcrun simctl list devices available
+
+xcodebuild -workspace timeforcoffee.xcworkspace -scheme timeforcoffee -configuration Release \
+  -destination 'platform=iOS Simulator,id=<udid>' -derivedDataPath <dir> build
+xcrun simctl boot <udid>
+xcrun simctl install <udid> <dir>/Build/Products/Release-iphonesimulator/timeforcoffee.app
+xcrun simctl launch <udid> ch.opendata.timeforcoffee
+
+# still running after a few seconds? An empty result means it crashed.
+xcrun simctl spawn <udid> launchctl list | grep UIKitApplication:ch.opendata.timeforcoffee
+# crash reports of simulator runs, with the backtrace
+ls -t ~/Library/Logs/DiagnosticReports | grep timeforcoffee
+```
+
+To test deep links, use `xcrun simctl openurl <udid> "timeforcoffee://station?id=8503610&name=Triemli"`, once with the app running and once after `xcrun simctl terminate`. The simulator first shows an "Open in Time for Coffee?" dialog that nobody taps in a scripted run. Approve the URL scheme beforehand, while the simulator is shut down:
+
+```bash
+/usr/libexec/PlistBuddy -c "Add :com.apple.CoreSimulator.CoreSimulatorBridge-->timeforcoffee string ch.opendata.timeforcoffee" \
+  ~/Library/Developer/CoreSimulator/Devices/<udid>/data/Library/Preferences/com.apple.launchservices.schemeapproval.plist
+```
+
+To test an update from an older station database, set `installedDBVersion` back in `Library/Preferences/ch.opendata.timeforcoffee.local` of the app's data container (`xcrun simctl get_app_container <udid> ch.opendata.timeforcoffee data`) with `xcrun simctl spawn <udid> defaults write <path> installedDBVersion -int <old>` and launch again. The value must be back at the current `dbVersion` afterwards.
 
 Use `scripts/upload-testflight.sh` to archive, export, and upload to TestFlight from the command line.
 

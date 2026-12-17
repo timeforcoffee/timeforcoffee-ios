@@ -14,7 +14,7 @@ import MapKit
 import WidgetKit
 #endif
 
-open class TFCDataStoreBase: NSObject, WCSessionDelegate, FileManagerDelegate, TFCDeparturesUpdatedProtocol {
+open class TFCDataStoreBase: NSObject, WCSessionDelegate, TFCDeparturesUpdatedProtocol {
 
     override init() {
         super.init()
@@ -544,7 +544,7 @@ open class TFCDataStoreBase: NSObject, WCSessionDelegate, FileManagerDelegate, T
                 let destSqliteURLs = [self.applicationDocumentsDirectory.appendingPathComponent("SingleViewCoreData.sqlite")]
 
                 var error:NSError? = nil
-                filemanager.delegate = self
+                // don't set a delegate on FileManager.default: on iOS 27 that ends the process (SIGTRAP)
                 for index in 0 ..< sourceSqliteURLs.count {
                     do {
                         try filemanager.copyItem(at: sourceSqliteURLs[index], to: destSqliteURLs[index])

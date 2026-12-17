@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - Station database updated for the 2027 timetable (e.g. "Zürich, Triemli" is now "Zürich, Triemliplatz")
 
+### Fixed
+
+- App closed right after launch on iOS 27. It now uses the UIScene life cycle that iOS 27 requires, and no longer sets a delegate on the shared file manager when it installs the station database
+
 ## [1.31]
 
 ### Added

@@ -21,13 +21,13 @@ import UserNotifications
 @UIApplicationMain
 final class AppDelegate: UIResponder, UIApplicationDelegate {
 
+    // set by the SceneDelegate when the scene connects
     var window: UIWindow?
 
     // when the app starts from scratch, we can't move to favorites
     //  from the AppDelegate but have to do it later in the ViewController
     //
     var startedWithShortcut: String?
-    var launchedShortcutItem: AnyObject?
     fileprivate var visits: TFCVisits?
     fileprivate let localUserDefaults: UserDefaults? = UserDefaults(suiteName: "ch.opendata.timeforcoffee.local")
 
@@ -85,18 +85,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
 
         // Override point for customization after application launch.
-        var shouldPerformAdditionalDelegateHandling = true
-        
-       
-
-        // If a shortcut was launched, display its information and take the appropriate action
-        if let shortcutItem = launchOptions?[UIApplication.LaunchOptionsKey.shortcutItem] as? UIApplicationShortcutItem {
-            
-            launchedShortcutItem = shortcutItem
-            
-            // This will block "performActionForShortcutItem:completionHandler" from being called.
-            shouldPerformAdditionalDelegateHandling = false
-        }
+        // The shortcut item, URL or user activity the app was launched with arrives in the SceneDelegate.
 
         if (TFCDataStore.sharedInstance.complicationEnabled()) {
             self.visits = TFCVisits(callback: self.receivedNewVisit)
@@ -140,7 +129,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             }
 
         }
-        return shouldPerformAdditionalDelegateHandling
+        return true
     }
 
     func receivedNewVisit(_ text: String) {
@@ -151,39 +140,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
 
-    func applicationWillResignActive(_ application: UIApplication) {
-        // Sent when the application is about to move from active to inactive state. This can occur for certain types of temporary interruptions (such as an incoming phone call or SMS message) or when the user quits the application and it begins the transition to the background state.
-        // Use this method to pause ongoing tasks, disable timers, and throttle down OpenGL ES frame rates. Games should use this method to pause the game.
-
-        TFCDataStore.sharedInstance.synchronize()
-
-        // Reload widget timelines when app becomes inactive
-        WidgetCenter.shared.reloadAllTimelines()
-    }
-
-    func applicationDidEnterBackground(_ application: UIApplication) {
-        // Use this method to release shared resources, save user data, invalidate timers, and store enough application state information to restore your application to its current state in case it is terminated later.
-        // If your application supports background execution, this method is called instead of applicationWillTerminate: when the user quits.
-        TFCDataStore.sharedInstance.saveContext()
-
-        // Reload widget timelines when app goes to background
-        WidgetCenter.shared.reloadAllTimelines()
-    }
-
-    func applicationWillEnterForeground(_ application: UIApplication) {
-        // Called as part of the transition from the background to the inactive state; here you can undo many of the changes made on entering the background.
-        TFCDataStore.sharedInstance.synchronize()
-
-        // Reload widget timelines when app comes to foreground
-        WidgetCenter.shared.reloadAllTimelines()
-    }
-
-    @objc func applicationDidBecomeActive(_ application: UIApplication) {
-        // Restart any tasks that were paused (or not yet started) while the application was inactive. If the application was previously in the background, optionally refresh the user interface.
-        guard let shortcut = launchedShortcutItem else { return }
-        let _ = handleShortCutItem(shortcut as! UIApplicationShortcutItem)
-        launchedShortcutItem = nil
-    }
+    // The active / inactive / background / foreground events are handled in the SceneDelegate.
 
     func applicationWillTerminate(_ application: UIApplication) {
         // Called when the application is about to terminate. Save data if appropriate. See also applicationDidEnterBackground:.
@@ -200,12 +157,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         }
         DLog("applicationWillTerminate. State \(stateString)", toFile: true, sync: true)
         TFCDataStore.sharedInstance.saveContext()
-    }
-
-    func application(_ application: UIApplication, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
-
-        let handledShortCutItem = handleShortCutItem(shortcutItem)
-        completionHandler(handledShortCutItem)
     }
 
     fileprivate func openFavorites() {
@@ -262,7 +213,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
 
-    func application(_ application: UIApplication, open url: URL, sourceApplication: String?, annotation: Any) -> Bool {
+    @discardableResult
+    func handleOpen(_ url: URL) -> Bool {
 
         if (url.host == "nearby") {
             if let rootView = self.window?.rootViewController as! UINavigationController? {
@@ -333,8 +285,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     
-    func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
-        
+    @discardableResult
+    func handleUserActivity(_ userActivity: NSUserActivity) -> Bool {
+
         if userActivity.activityType == "ch.opendata.timeforcoffee.station" {
             if let ua: [String: String] = userActivity.userInfo as? [String: String] {
                 if (ua["st_id"] != nil) {
@@ -420,6 +373,86 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 rootView.present(alert, animated: false, completion: nil)
             }
         #endif
-        
+
+    }
+}
+
+// The app uses the UIScene life cycle: an app built with the iOS 27 SDK does not launch without it.
+// UIKit then no longer tells the AppDelegate about active / background changes, URLs, user activities
+// and shortcut items. They arrive here; the handling itself stays in the AppDelegate.
+// The scene is declared in Info.plist (UIApplicationSceneManifest), which also names the storyboard.
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+
+    // created by UIKit from the storyboard before scene(_:willConnectTo:options:) is called
+    var window: UIWindow?
+
+    // what the app was launched with, handled once the scene is active and the UI is up
+    fileprivate var launchShortcutItem: UIApplicationShortcutItem?
+    fileprivate var launchURLs: [URL] = []
+    fileprivate var launchUserActivities: [NSUserActivity] = []
+
+    fileprivate var appDelegate: AppDelegate? {
+        return UIApplication.shared.delegate as? AppDelegate
+    }
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        appDelegate?.window = self.window
+        launchShortcutItem = connectionOptions.shortcutItem
+        launchURLs = connectionOptions.urlContexts.map { $0.url }
+        launchUserActivities = Array(connectionOptions.userActivities)
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        guard let appDelegate = appDelegate else { return }
+        if let shortcutItem = launchShortcutItem {
+            launchShortcutItem = nil
+            let _ = appDelegate.handleShortCutItem(shortcutItem)
+        }
+        let urls = launchURLs
+        launchURLs = []
+        for url in urls {
+            appDelegate.handleOpen(url)
+        }
+        let userActivities = launchUserActivities
+        launchUserActivities = []
+        for userActivity in userActivities {
+            appDelegate.handleUserActivity(userActivity)
+        }
+    }
+
+    func sceneWillResignActive(_ scene: UIScene) {
+        TFCDataStore.sharedInstance.synchronize()
+
+        // Reload widget timelines when app becomes inactive
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        TFCDataStore.sharedInstance.saveContext()
+
+        // Reload widget timelines when app goes to background
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        // also called on launch, unlike applicationWillEnterForeground
+        TFCDataStore.sharedInstance.synchronize()
+
+        // Reload widget timelines when app comes to foreground
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        for context in URLContexts {
+            appDelegate?.handleOpen(context.url)
+        }
+    }
+
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        appDelegate?.handleUserActivity(userActivity)
+    }
+
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+        completionHandler(appDelegate?.handleShortCutItem(shortcutItem) ?? false)
     }
 }
